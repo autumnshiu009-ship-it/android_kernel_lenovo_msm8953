@@ -68,10 +68,15 @@
 		qcom,id = <0>;
 		qcom,chipid = <0x05000600>;
 
-		qcom,initial-pwrlevel = <6>;
+		/* build60 B60-05: raise the minimum GPU power level from 133 MHz
+		 * (level 6) to 320 MHz (level 4) and keep the clock up longer
+		 * (80 -> 200 ms) to reduce the ramp cost during scrolling.
+		 * Revert to <6>/<80> if idle power/heat regresses.
+		 */
+		qcom,initial-pwrlevel = <4>;
 		tzone-names = "gpu0-usr", "gpu1-usr";
 
-		qcom,idle-timeout = <80>; //msecs
+		qcom,idle-timeout = <200>; //msecs
 		qcom,deep-nap-timeout = <100>; //msecs
 		qcom,strtstp-sleepwake;
 
@@ -131,8 +136,10 @@
 		/* Context aware jump busy penalty in us */
 		qcom,ca-busy-penalty = <12000>;
 
-		/* Context aware jump target power level */
-		qcom,ca-target-pwrlevel = <3>;
+		/* Context aware jump target power level
+		 * build60 B60-05: <3> (400 MHz) -> <2> (510 MHz).
+		 */
+		qcom,ca-target-pwrlevel = <2>;
 
 		/* Enable gpu cooling device */
 		#cooling-cells = <2>;
