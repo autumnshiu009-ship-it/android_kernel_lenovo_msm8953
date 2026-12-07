@@ -74,6 +74,10 @@
 		 * Revert to <6>/<80> if idle power/heat regresses.
 		 */
 		qcom,initial-pwrlevel = <4>;
+		/* build63 P0: real idle floor (4 = 320 MHz); parsed by
+		 * kgsl_pwrctrl_init() and clamped to 0..num_pwrlevels-2.
+		 */
+		qcom,min-pwrlevel = <4>;
 		tzone-names = "gpu0-usr", "gpu1-usr";
 
 		qcom,idle-timeout = <200>; //msecs

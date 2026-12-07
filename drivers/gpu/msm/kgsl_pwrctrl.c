@@ -2098,6 +2098,7 @@ static void kgsl_pwrctrl_disable_unused_opp(struct kgsl_device *device)
 int kgsl_pwrctrl_init(struct kgsl_device *device)
 {
 	int i, k, m, n = 0, result, freq;
+	u32 dt_min_pwrlevel;
 	struct platform_device *pdev = device->pdev;
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
 	struct device_node *ocmem_bus_node;
@@ -2140,6 +2141,20 @@ int kgsl_pwrctrl_init(struct kgsl_device *device)
 	pwr->min_pwrlevel = pwr->num_pwrlevels - 2;
 	pwr->thermal_pwrlevel = 0;
 	pwr->thermal_pwrlevel_floor = pwr->min_pwrlevel;
+
+	/* build63 P0: honor qcom,min-pwrlevel from DT so the GPU idle floor is
+	 * active from probe time (post_boot still writes the same value as a
+	 * boot_completed fallback). Clamp to [max_pwrlevel, num_pwrlevels-2].
+	 */
+	dt_min_pwrlevel = pwr->num_pwrlevels - 2;
+	if (!of_property_read_u32(pdev->dev.of_node,
+			"qcom,min-pwrlevel", &dt_min_pwrlevel)) {
+		if (dt_min_pwrlevel < pwr->max_pwrlevel)
+			dt_min_pwrlevel = pwr->max_pwrlevel;
+		if (dt_min_pwrlevel > pwr->num_pwrlevels - 2)
+			dt_min_pwrlevel = pwr->num_pwrlevels - 2;
+		pwr->min_pwrlevel = dt_min_pwrlevel;
+	}
 
 	pwr->wakeup_maxpwrlevel = 0;
 
