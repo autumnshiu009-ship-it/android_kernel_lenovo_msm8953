@@ -1597,6 +1597,10 @@ static int mdss_mdp_video_splash_handoff(struct mdss_mdp_ctl *ctl)
  * P8: re-apply the panel clock rate after continuous splash. The first
  * DSI clk enable during splash skips clk_set_rate, so the panel keeps
  * the bootloader clock rate until the next clk off/on cycle.
+ *
+ * Cycle MDSS_DSI_LINK_CLK off->on after the timing engine is stopped
+ * so byte/pixel RCGs and the 14nm DSI PLL lock cleanly from cold at the
+ * target rate instead of reprogramming a live PLL/RCG.
  */
 static void mdss_mdp_video_splash_apply_clk(struct mdss_mdp_ctl *ctl)
 {
@@ -1611,12 +1615,18 @@ static void mdss_mdp_video_splash_apply_clk(struct mdss_mdp_ctl *ctl)
 	mdss_dsi_clk_refresh(pdata, false);
 
 	if (ctrl_pdata->dsi_clk_handle) {
-		mdss_dsi_clk_set_link_rate(ctrl_pdata->dsi_clk_handle,
-			MDSS_DSI_LINK_BYTE_CLK,
-			ctrl_pdata->byte_clk_rate, 0);
-		mdss_dsi_clk_set_link_rate(ctrl_pdata->dsi_clk_handle,
-			MDSS_DSI_LINK_PIX_CLK,
-			ctrl_pdata->pclk_rate, 0);
+		mdss_dsi_clk_ctrl(ctrl_pdata, ctrl_pdata->dsi_clk_handle,
+			MDSS_DSI_LINK_CLK, MDSS_DSI_CLK_OFF);
+		mdss_dsi_clk_ctrl(ctrl_pdata, ctrl_pdata->dsi_clk_handle,
+			MDSS_DSI_LINK_CLK, MDSS_DSI_CLK_ON);
+		mdss_dsi_sw_reset(ctrl_pdata, true);
+		if (pdata->panel_info.mipi.force_clk_lane_hs) {
+			u32 tmp = MIPI_INP((ctrl_pdata->ctrl_base) + 0xac);
+
+			tmp |= (1 << 28);
+			MIPI_OUTP((ctrl_pdata->ctrl_base) + 0xac, tmp);
+			wmb();
+		}
 	}
 }
 
@@ -1657,16 +1667,6 @@ int mdss_mdp_video_reconfigure_splash_done(struct mdss_mdp_ctl *ctl,
 		sctx = (struct mdss_mdp_video_ctx *) ctl->intf_ctx[SLAVE_CTX];
 	}
 
-	/*
-	 * P8: apply the panel clock rate (e.g. 90Hz) now that splash is
-	 * over. The first DSI clk enable during splash skipped set_rate,
-	 * so the panel kept the bootloader rate. The MDP timing engine is
-	 * driven by the DSI pixel clock, so it follows automatically.
-	 */
-	mdss_mdp_video_splash_apply_clk(ctl);
-	if (sctl)
-		mdss_mdp_video_splash_apply_clk(sctl);
-
 	if (!handoff) {
 		ret = mdss_mdp_video_splash_handoff(ctl);
 
@@ -1696,6 +1696,16 @@ int mdss_mdp_video_reconfigure_splash_done(struct mdss_mdp_ctl *ctl,
 				MDSS_EVENT_CONT_SPLASH_FINISH, NULL,
 				CTL_INTF_EVENT_FLAG_DEFAULT);
 
+		/*
+		 * P8: now that splash is finished and the timing engine is
+		 * stopped, cycle DSI link clocks off->on so the PLL locks
+		 * cleanly at the target panel rate (e.g. 90Hz).
+		 */
+		if (!ret) {
+			mdss_mdp_video_splash_apply_clk(ctl);
+			if (sctl)
+				mdss_mdp_video_splash_apply_clk(sctl);
+		}
 	}
 
 	return ret;
@@ -2236,17 +2246,11 @@ static int mdss_mdp_video_early_wake_up(struct mdss_mdp_ctl *ctl)
 	}
 
 	/*
-	 * Schedule an fps update, so we can go to default fps before
-	 * commit. Early wake up event is called from an interrupt
-	 * context, so do this from work queue
+	 * P8: Do not auto-boost back to default_fps on touch input.
+	 * SurfaceFlinger owns the active refresh rate via HWC SetActiveConfig;
+	 * touch-triggered DFPS boost would silently override an explicit 60Hz
+	 * mode back to 90Hz behind SurfaceFlinger's back.
 	 */
-	if (ctl->panel_data && ctl->panel_data->panel_info.dynamic_fps) {
-		struct mdss_mdp_video_ctx *ctx;
-
-		ctx = ctl->intf_ctx[MASTER_CTX];
-		if (ctx)
-			schedule_work(&ctx->early_wakeup_dfps_work);
-	}
 
 	return 0;
 }
