@@ -25,6 +25,7 @@
 #include "mdss_panel.h"
 #include "mdss_debug.h"
 #include "mdss_mdp_trace.h"
+#include "mdss_dsi.h"
 
 /* wait for at least 2 vsyncs for lowest refresh rate (24hz) */
 #define VSYNC_TIMEOUT_US 100000
@@ -1592,6 +1593,33 @@ static int mdss_mdp_video_splash_handoff(struct mdss_mdp_ctl *ctl)
 	return ret;
 }
 
+/*
+ * P8: re-apply the panel clock rate after continuous splash. The first
+ * DSI clk enable during splash skips clk_set_rate, so the panel keeps
+ * the bootloader clock rate until the next clk off/on cycle.
+ */
+static void mdss_mdp_video_splash_apply_clk(struct mdss_mdp_ctl *ctl)
+{
+	struct mdss_panel_data *pdata = ctl->panel_data;
+	struct mdss_dsi_ctrl_pdata *ctrl_pdata;
+
+	if (!pdata || pdata->panel_info.type != MIPI_VIDEO_PANEL)
+		return;
+
+	ctrl_pdata = container_of(pdata, struct mdss_dsi_ctrl_pdata,
+			panel_data);
+	mdss_dsi_clk_refresh(pdata, false);
+
+	if (ctrl_pdata->dsi_clk_handle) {
+		mdss_dsi_clk_set_link_rate(ctrl_pdata->dsi_clk_handle,
+			MDSS_DSI_LINK_BYTE_CLK,
+			ctrl_pdata->byte_clk_rate, 0);
+		mdss_dsi_clk_set_link_rate(ctrl_pdata->dsi_clk_handle,
+			MDSS_DSI_LINK_PIX_CLK,
+			ctrl_pdata->pclk_rate, 0);
+	}
+}
+
 int mdss_mdp_video_reconfigure_splash_done(struct mdss_mdp_ctl *ctl,
 	bool handoff)
 {
@@ -1628,6 +1656,16 @@ int mdss_mdp_video_reconfigure_splash_done(struct mdss_mdp_ctl *ctl,
 		ctl->panel_data->next->panel_info.cont_splash_enabled = 0;
 		sctx = (struct mdss_mdp_video_ctx *) ctl->intf_ctx[SLAVE_CTX];
 	}
+
+	/*
+	 * P8: apply the panel clock rate (e.g. 90Hz) now that splash is
+	 * over. The first DSI clk enable during splash skipped set_rate,
+	 * so the panel kept the bootloader rate. The MDP timing engine is
+	 * driven by the DSI pixel clock, so it follows automatically.
+	 */
+	mdss_mdp_video_splash_apply_clk(ctl);
+	if (sctl)
+		mdss_mdp_video_splash_apply_clk(sctl);
 
 	if (!handoff) {
 		ret = mdss_mdp_video_splash_handoff(ctl);
