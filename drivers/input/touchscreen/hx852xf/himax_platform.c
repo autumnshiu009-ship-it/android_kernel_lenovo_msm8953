@@ -23,11 +23,6 @@
 #define I(x...) printk(KERN_INFO "[HXTP] " x)
 #define W(x...) printk(KERN_WARNING "[HXTP][WARNING] " x)
 #define E(x...) printk(KERN_ERR "[HXTP][ERROR] " x)
-#else
-#define D(x...) do {} while (0)
-#define I(x...) do {} while (0)
-#define W(x...) do {} while (0)
-#define E(x...) do {} while (0)
 #endif
 
 int irq_enable_count = 0;

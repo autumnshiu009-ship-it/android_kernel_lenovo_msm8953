@@ -1706,6 +1706,31 @@ int mdss_mdp_video_reconfigure_splash_done(struct mdss_mdp_ctl *ctl,
 			if (sctl)
 				mdss_mdp_video_splash_apply_clk(sctl);
 		}
+	} else {
+		/*
+		 * P8: on handoff=true (normal cold boot from LK continuous
+		 * splash), DSI link clocks stay locked at LK's 60Hz splash
+		 * rate (~151 MHz) until the first blank/unblank cycle. Stop
+		 * the timing engine briefly, cycle MDSS_DSI_LINK_CLK off->on
+		 * so the 14nm DSI PLL cold-locks at the target 90Hz rate
+		 * (~227 MHz), then re-enable the timing engine.
+		 */
+		mdp_video_write(ctx, MDSS_MDP_REG_INTF_TIMING_ENGINE_EN, 0);
+		if (sctx)
+			mdp_video_write(sctx,
+				MDSS_MDP_REG_INTF_TIMING_ENGINE_EN, 0);
+		mdss_mdp_video_timegen_flush(ctl, sctx);
+		msleep(20);
+
+		mdss_mdp_video_splash_apply_clk(ctl);
+		if (sctl)
+			mdss_mdp_video_splash_apply_clk(sctl);
+
+		mdp_video_write(ctx, MDSS_MDP_REG_INTF_TIMING_ENGINE_EN, 1);
+		if (sctx)
+			mdp_video_write(sctx,
+				MDSS_MDP_REG_INTF_TIMING_ENGINE_EN, 1);
+		wmb();
 	}
 
 	return ret;
