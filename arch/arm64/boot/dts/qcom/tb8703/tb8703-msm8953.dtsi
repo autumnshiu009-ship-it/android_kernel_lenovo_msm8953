@@ -119,7 +119,20 @@
 &pm8953_vadc {
 	chan@11 {
 		label = "case_therm";
+		qcom,vadc-thermal-node;
 	};
 
 	/delete-node/ chan@13;
+};
+
+&thermal_zones {
+	case-therm-adc {
+		thermal-sensors = <&pm8953_vadc 0x11>;
+	};
+
+	case-therm-step {
+		status = "okay";
+		polling-delay = <5000>;
+		thermal-sensors = <&pm8953_vadc 0x11>;
+	};
 };

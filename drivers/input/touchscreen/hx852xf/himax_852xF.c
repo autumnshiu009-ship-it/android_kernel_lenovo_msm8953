@@ -2316,7 +2316,7 @@ static void himax_chip_monitor_function(struct work_struct *work) //for ESD solu
 }
 #endif
 
-#ifdef GLOVE
+#if defined(GLOVE) && defined(CONFIG_TOUCHSCREEN_HIMAX_HX852XF_DEBUG)
 static void himax_set_cover_func(unsigned int enable)
 {
 	uint8_t cmd[4];
@@ -2662,6 +2662,7 @@ inline void himax_ts_work(void)
 	int raw_cnt_rmd ;
 	int hx_touch_info_size;
 	int base,x,y,w;
+	int i;
 #ifdef QCT
 	uint8_t coordInfoSize = ts->coord_data_size + ts->area_data_size + 4;
 #endif
@@ -2674,7 +2675,6 @@ inline void himax_ts_work(void)
 	uint8_t *mutual_data;
 	uint8_t *self_data;
 	uint8_t diag_cmd;
-	int  	i;
 	int 	mul_num;
 	int 	self_num;
 	int 	index = 0;

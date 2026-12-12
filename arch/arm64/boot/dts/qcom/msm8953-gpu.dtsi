@@ -68,19 +68,15 @@
 		qcom,id = <0>;
 		qcom,chipid = <0x05000600>;
 
-		/* build60 B60-05: raise the minimum GPU power level from 133 MHz
-		 * (level 6) to 320 MHz (level 4) and keep the clock up longer
-		 * (80 -> 200 ms) to reduce the ramp cost during scrolling.
-		 * Revert to <6>/<80> if idle power/heat regresses.
+		/* Restore 133 MHz (level 6) initial/min floor and stock 80 ms
+		 * idle timeout so GPU idles down cleanly during 60/90Hz UI and
+		 * video playback and properly throttles under thermal load.
 		 */
-		qcom,initial-pwrlevel = <4>;
-		/* build63 P0: real idle floor (4 = 320 MHz); parsed by
-		 * kgsl_pwrctrl_init() and clamped to 0..num_pwrlevels-2.
-		 */
-		qcom,min-pwrlevel = <4>;
+		qcom,initial-pwrlevel = <6>;
+		qcom,min-pwrlevel = <6>;
 		tzone-names = "gpu0-usr", "gpu1-usr";
 
-		qcom,idle-timeout = <200>; //msecs
+		qcom,idle-timeout = <80>; //msecs
 		qcom,deep-nap-timeout = <100>; //msecs
 		qcom,strtstp-sleepwake;
 

@@ -176,6 +176,14 @@ static unsigned int _adjust_pwrlevel(struct kgsl_pwrctrl *pwr, int level,
 					pwr->thermal_pwrlevel_floor,
 					pwr->min_pwrlevel);
 
+	/*
+	 * Higher power level index corresponds to lower GPU frequency.
+	 * Ensure the thermal/max ceiling always takes precedence over the
+	 * min floor so thermal throttling can never be bypassed.
+	 */
+	if (min_pwrlevel < max_pwrlevel)
+		min_pwrlevel = max_pwrlevel;
+
 	switch (pwrc->type) {
 	case KGSL_CONSTRAINT_PWRLEVEL: {
 		switch (pwrc->sub_type) {
@@ -190,10 +198,10 @@ static unsigned int _adjust_pwrlevel(struct kgsl_pwrctrl *pwr, int level,
 	break;
 	}
 
+	if (level > min_pwrlevel)
+		level = min_pwrlevel;
 	if (level < max_pwrlevel)
 		return max_pwrlevel;
-	if (level > min_pwrlevel)
-		return min_pwrlevel;
 
 	return level;
 }
