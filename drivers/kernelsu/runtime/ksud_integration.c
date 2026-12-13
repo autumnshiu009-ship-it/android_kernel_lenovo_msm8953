@@ -110,6 +110,7 @@ static void load_module_rc_once(void)
 		return;
 	}
 
+	ksu_attach_init_session_keyring();
 	old_cred = override_creds(ksu_cred);
 
 	f = open_module_rc(&path);

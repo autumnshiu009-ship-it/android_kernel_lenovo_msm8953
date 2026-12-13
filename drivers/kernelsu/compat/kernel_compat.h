@@ -35,9 +35,15 @@ extern ssize_t ksu_kernel_read_compat(struct file *p, void *buf, size_t count,
 extern ssize_t ksu_kernel_write_compat(struct file *p, const void *buf,
 				       size_t count, loff_t *pos);
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0) ||                           \
-	defined(CONFIG_IS_HW_HISI) || defined(CONFIG_KSU_ALLOWLIST_WORKAROUND)
+#if defined(CONFIG_KEYS) && !defined(KSU_KPROBES_HOOK) &&                      \
+	(LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0) ||                      \
+	 defined(CONFIG_IS_HW_HISI) || defined(CONFIG_KSU_ALLOWLIST_WORKAROUND))
 extern struct key *init_session_keyring;
+extern void ksu_attach_init_session_keyring(void);
+#else
+static inline void ksu_attach_init_session_keyring(void)
+{
+}
 #endif
 
 extern long ksu_copy_from_user_nofault(void *dst, const void __user *src, size_t size);

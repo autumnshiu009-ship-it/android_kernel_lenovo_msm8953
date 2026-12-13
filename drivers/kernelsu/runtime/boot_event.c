@@ -10,6 +10,7 @@
 #include "klog.h" // IWYU pragma: keep
 #include "runtime/ksud_boot.h"
 #include "runtime/ksud.h"
+#include "manager/manager_identity.h"
 #include "manager/manager_observer.h"
 #include "manager/throne_tracker.h"
 
@@ -108,6 +109,6 @@ void on_boot_completed(void)
 {
     ksu_boot_completed = true;
     pr_info("on_boot_completed!\n");
-    track_throne(true);
+    track_throne(ksu_is_manager_appid_valid());
     ksu_avc_spoof_late_init();
 }

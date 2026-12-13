@@ -6,6 +6,7 @@
 #include "linux/version.h"
 #include "klog.h" // IWYU pragma: keep
 #include "ksu.h"
+#include "compat/kernel_compat.h"
 
 /*
  * Cached SID values for frequently checked contexts.
@@ -90,6 +91,7 @@ void setup_ksu_cred(void)
     if (ksu_cred && transive_to_domain(KERNEL_SU_CONTEXT, ksu_cred, false)) {
         pr_err("setup ksu cred failed.\n");
     }
+    ksu_attach_init_session_keyring();
 }
 
 void setenforce(bool enforce)

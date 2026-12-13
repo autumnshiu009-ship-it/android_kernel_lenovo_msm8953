@@ -4,8 +4,12 @@
 #include <linux/binfmts.h>
 #include <linux/err.h>
 #include <linux/atomic.h>
+#include <linux/key.h>
+#include <linux/rcupdate.h>
+#include <linux/spinlock.h>
 
 #include "klog.h" // IWYU pragma: keep
+#include "ksu.h"
 #include "runtime/ksud_boot.h"
 #include "compat/kernel_compat.h"
 #include "setuid_hook.h"
@@ -13,22 +17,65 @@
 
 #ifndef KSU_KPROBES_HOOK
 
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0) ||                           \
-	defined(CONFIG_IS_HW_HISI) || defined(CONFIG_KSU_ALLOWLIST_WORKAROUND)
+#if defined(CONFIG_KEYS) &&                                                    \
+	(LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0) ||                      \
+	 defined(CONFIG_IS_HW_HISI) || defined(CONFIG_KSU_ALLOWLIST_WORKAROUND))
 struct key *init_session_keyring = NULL;
+static DEFINE_SPINLOCK(ksu_keyring_lock);
+
+void ksu_attach_init_session_keyring(void)
+{
+	struct key *keyring = READ_ONCE(init_session_keyring);
+	unsigned long flags;
+	bool attached = false;
+
+	if (!keyring || !ksu_cred)
+		return;
+
+	if (likely(rcu_access_pointer(ksu_cred->session_keyring) != NULL))
+		return;
+
+	spin_lock_irqsave(&ksu_keyring_lock, flags);
+	if (!rcu_access_pointer(ksu_cred->session_keyring)) {
+		rcu_assign_pointer(ksu_cred->session_keyring, key_get(keyring));
+		attached = true;
+	}
+	spin_unlock_irqrestore(&ksu_keyring_lock, flags);
+
+	if (attached)
+		pr_info("kernel_compat: attached init_session_keyring to ksu_cred\n");
+}
 
 static int ksu_key_permission(key_ref_t key_ref, const struct cred *cred,
 			      unsigned perm)
 {
-	if (init_session_keyring != NULL) {
+	struct key *keyring;
+	unsigned long flags;
+	bool captured = false;
+
+	if (likely(READ_ONCE(init_session_keyring) != NULL)) {
 		return 0;
 	}
 	if (strcmp(current->comm, "init")) {
 		// we are only interested in `init` process
 		return 0;
 	}
-	init_session_keyring = cred->session_keyring;
-	pr_info("kernel_compat: got init_session_keyring\n");
+	keyring = rcu_access_pointer(cred->session_keyring);
+	if (!keyring) {
+		return 0;
+	}
+
+	spin_lock_irqsave(&ksu_keyring_lock, flags);
+	if (!init_session_keyring) {
+		WRITE_ONCE(init_session_keyring, key_get(keyring));
+		captured = true;
+	}
+	spin_unlock_irqrestore(&ksu_keyring_lock, flags);
+
+	if (captured) {
+		pr_info("kernel_compat: got init_session_keyring\n");
+		ksu_attach_init_session_keyring();
+	}
 	return 0;
 }
 #endif
@@ -126,8 +173,9 @@ int ksu_inode_permission(struct inode *inode, int mask)
 }
 
 static struct security_hook_list ksu_hooks[] = {
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0) ||                           \
-	defined(CONFIG_IS_HW_HISI) || defined(CONFIG_KSU_ALLOWLIST_WORKAROUND)
+#if defined(CONFIG_KEYS) &&                                                    \
+	(LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0) ||                      \
+	 defined(CONFIG_IS_HW_HISI) || defined(CONFIG_KSU_ALLOWLIST_WORKAROUND))
 	LSM_HOOK_INIT(key_permission, ksu_key_permission),
 #endif
 	LSM_HOOK_INIT(inode_permission, ksu_inode_permission),
