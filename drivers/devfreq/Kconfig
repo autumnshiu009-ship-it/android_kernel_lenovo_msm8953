@@ -286,6 +286,19 @@ config DEVFREQ_MSM_CPUBW_BOOST_FREQ
 	help
 	  Boost frequency for the MSM DDR bus.
 
+config DEVFREQ_MSM_GPU_BOOST_FREQ
+	int "Boost freq for MSM GPU device"
+	default "0"
+	help
+	  Input boost frequency in Hz for the MSM kgsl GPU devfreq device.
+	  Set to 0 to disable the GPU input boost.
+
+config DEVFREQ_MSM_GPU_BOOST_DURATION_MS
+	int "GPU input boost duration"
+	default "1000"
+	help
+	  Input boost duration in milliseconds for the MSM GPU device.
+
 endif
 
 source "drivers/devfreq/event/Kconfig"

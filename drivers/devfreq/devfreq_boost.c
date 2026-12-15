@@ -9,6 +9,7 @@
 #include <linux/fb.h>
 #include <linux/input.h>
 #include <linux/kthread.h>
+#include <linux/moduleparam.h>
 
 enum {
 	SCREEN_OFF,
@@ -23,7 +24,10 @@ struct boost_dev {
 	wait_queue_head_t boost_waitq;
 	atomic_long_t max_boost_expires;
 	unsigned long boost_freq;
+	unsigned long base_min_freq;
+	unsigned int boost_duration_ms;
 	unsigned long state;
+	bool enabled;
 };
 
 struct df_boost_drv {
@@ -34,7 +38,7 @@ struct df_boost_drv {
 static void devfreq_input_unboost(struct work_struct *work);
 static void devfreq_max_unboost(struct work_struct *work);
 
-#define BOOST_DEV_INIT(b, dev, freq) .devices[dev] = {				\
+#define BOOST_DEV_INIT(b, dev, freq, duration_ms) .devices[dev] = {		\
 	.input_unboost =							\
 		__DELAYED_WORK_INITIALIZER((b).devices[dev].input_unboost,	\
 					   devfreq_input_unboost, 0),		\
@@ -43,22 +47,89 @@ static void devfreq_max_unboost(struct work_struct *work);
 					   devfreq_max_unboost, 0),		\
 	.boost_waitq =								\
 		__WAIT_QUEUE_HEAD_INITIALIZER((b).devices[dev].boost_waitq),	\
-	.boost_freq = freq							\
+	.boost_freq = freq,							\
+	.boost_duration_ms = duration_ms,					\
+	.enabled = true								\
 }
 
 static struct df_boost_drv df_boost_drv_g __read_mostly = {
 	BOOST_DEV_INIT(df_boost_drv_g, DEVFREQ_MSM_CPUBW,
-		       CONFIG_DEVFREQ_MSM_CPUBW_BOOST_FREQ)
+		       CONFIG_DEVFREQ_MSM_CPUBW_BOOST_FREQ,
+		       CONFIG_DEVFREQ_INPUT_BOOST_DURATION_MS),
+	BOOST_DEV_INIT(df_boost_drv_g, DEVFREQ_MSM_GPU,
+		       CONFIG_DEVFREQ_MSM_GPU_BOOST_FREQ,
+		       CONFIG_DEVFREQ_MSM_GPU_BOOST_DURATION_MS)
 };
+
+static ulong gpu_boost_freq = CONFIG_DEVFREQ_MSM_GPU_BOOST_FREQ;
+static uint gpu_boost_ms = CONFIG_DEVFREQ_MSM_GPU_BOOST_DURATION_MS;
+static bool gpu_boost = true;
+
+static int set_gpu_boost_freq(const char *val, const struct kernel_param *kp)
+{
+	struct boost_dev *b = &df_boost_drv_g.devices[DEVFREQ_MSM_GPU];
+	int ret = param_set_ulong(val, kp);
+
+	if (!ret) {
+		WRITE_ONCE(b->boost_freq, gpu_boost_freq);
+		if (gpu_boost_freq)
+			WRITE_ONCE(b->enabled, gpu_boost);
+	}
+	return ret;
+}
+
+static const struct kernel_param_ops gpu_boost_freq_ops = {
+	.set = set_gpu_boost_freq,
+	.get = param_get_ulong,
+};
+module_param_cb(gpu_boost_freq, &gpu_boost_freq_ops, &gpu_boost_freq, 0644);
+
+static int set_gpu_boost_ms(const char *val, const struct kernel_param *kp)
+{
+	struct boost_dev *b = &df_boost_drv_g.devices[DEVFREQ_MSM_GPU];
+	int ret = param_set_uint(val, kp);
+
+	if (!ret)
+		WRITE_ONCE(b->boost_duration_ms, gpu_boost_ms);
+	return ret;
+}
+
+static const struct kernel_param_ops gpu_boost_ms_ops = {
+	.set = set_gpu_boost_ms,
+	.get = param_get_uint,
+};
+module_param_cb(gpu_boost_ms, &gpu_boost_ms_ops, &gpu_boost_ms, 0644);
+
+static int set_gpu_boost_enable(const char *val, const struct kernel_param *kp)
+{
+	struct boost_dev *b = &df_boost_drv_g.devices[DEVFREQ_MSM_GPU];
+	int ret = param_set_bool(val, kp);
+
+	if (!ret) {
+		WRITE_ONCE(b->enabled, gpu_boost);
+		if (!gpu_boost) {
+			clear_bit(INPUT_BOOST, &b->state);
+			wake_up(&b->boost_waitq);
+		}
+	}
+	return ret;
+}
+
+static const struct kernel_param_ops gpu_boost_enable_ops = {
+	.set = set_gpu_boost_enable,
+	.get = param_get_bool,
+};
+module_param_cb(gpu_boost_enable, &gpu_boost_enable_ops, &gpu_boost, 0644);
 
 static void __devfreq_boost_kick(struct boost_dev *b)
 {
-	if (!READ_ONCE(b->df) || test_bit(SCREEN_OFF, &b->state))
+	if (!READ_ONCE(b->df) || !READ_ONCE(b->enabled) ||
+	    test_bit(SCREEN_OFF, &b->state))
 		return;
 
 	set_bit(INPUT_BOOST, &b->state);
 	if (!mod_delayed_work(system_unbound_wq, &b->input_unboost,
-		msecs_to_jiffies(CONFIG_DEVFREQ_INPUT_BOOST_DURATION_MS)))
+		msecs_to_jiffies(READ_ONCE(b->boost_duration_ms))))
 		wake_up(&b->boost_waitq);
 }
 
@@ -108,6 +179,7 @@ void devfreq_register_boost_device(enum df_device device, struct devfreq *df)
 
 	df->is_boost_device = true;
 	b = d->devices + device;
+	b->base_min_freq = df->min_freq;
 	WRITE_ONCE(b->df, df);
 }
 
@@ -133,14 +205,18 @@ static void devfreq_update_boosts(struct boost_dev *b, unsigned long state)
 {
 	struct devfreq *df = b->df;
 
+	if (!df)
+		return;
+
 	mutex_lock(&df->lock);
 	if (test_bit(SCREEN_OFF, &state)) {
-		df->min_freq = df->profile->freq_table[0];
+		df->min_freq = b->base_min_freq;
 		df->max_boost = false;
 	} else {
-		df->min_freq = test_bit(INPUT_BOOST, &state) ?
+		df->min_freq = (test_bit(INPUT_BOOST, &state) &&
+				READ_ONCE(b->enabled) && b->boost_freq) ?
 			       min(b->boost_freq, df->max_freq) :
-			       df->profile->freq_table[0];
+			       b->base_min_freq;
 		df->max_boost = test_bit(MAX_BOOST, &state);
 	}
 	update_devfreq(df);
