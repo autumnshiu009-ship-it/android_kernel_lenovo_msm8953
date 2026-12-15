@@ -9,6 +9,7 @@
 
 #include <linux/time.h>
 #include <linux/fs.h>
+#include <linux/mutex.h>
 #include <linux/seq_file.h>
 #include <linux/proc_fs.h>
 
@@ -416,17 +417,23 @@ int ext4_register_sysfs(struct super_block *sb)
 	return 0;
 }
 
+static DEFINE_MUTEX(ext4_sysfs_unreg_lock);
+
 void ext4_unregister_sysfs(struct super_block *sb)
 {
 	struct ext4_sb_info *sbi = EXT4_SB(sb);
 	struct ext4_proc_files *p;
 
+	mutex_lock(&ext4_sysfs_unreg_lock);
 	if (sbi->s_proc) {
 		for (p = proc_files; p->name; p++)
 			remove_proc_entry(p->name, sbi->s_proc);
 		remove_proc_entry(sb->s_id, ext4_proc_root);
+		sbi->s_proc = NULL;
 	}
-	kobject_del(&sbi->s_kobj);
+	if (sbi->s_kobj.state_in_sysfs)
+		kobject_del(&sbi->s_kobj);
+	mutex_unlock(&ext4_sysfs_unreg_lock);
 }
 
 int __init ext4_init_sysfs(void)
