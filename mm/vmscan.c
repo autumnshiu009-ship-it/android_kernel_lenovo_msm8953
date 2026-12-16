@@ -1251,6 +1251,11 @@ static unsigned long shrink_page_list(struct list_head *page_list,
 			if (!try_to_release_page(page, sc->gfp_mask))
 				goto activate_locked;
 			if (!mapping && page_count(page) == 1) {
+				struct pglist_data *page_node = page_pgdat(page);
+				enum node_stat_item isolated_item =
+					NR_ISOLATED_ANON +
+					page_is_file_cache(page);
+
 				unlock_page(page);
 				if (put_page_testzero(page))
 					goto free_it;
@@ -1262,6 +1267,9 @@ static unsigned long shrink_page_list(struct list_head *page_list,
 					 * increment nr_reclaimed here (and
 					 * leave it off the LRU).
 					 */
+					if (!pgdat)
+						mod_node_page_state(page_node,
+								isolated_item, -1);
 					nr_reclaimed++;
 					continue;
 				}
