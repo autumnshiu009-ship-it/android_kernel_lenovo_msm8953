@@ -1055,9 +1055,22 @@ static ssize_t process_madvise_common(int pidfd, struct iov_iter *iter,
 		goto put_pid;
 	}
 
-	mm = mm_access(task, PTRACE_MODE_ATTACH_FSCREDS);
+	/*
+	 * Require PTRACE_MODE_READ to avoid leaking ASLR metadata.
+	 */
+	mm = mm_access(task, PTRACE_MODE_READ_FSCREDS);
 	if (IS_ERR_OR_NULL(mm)) {
 		ret = IS_ERR(mm) ? PTR_ERR(mm) : -ESRCH;
+		goto release_task;
+	}
+
+	/*
+	 * We need to check if the caller has CAP_SYS_NICE, or if the
+	 * target is the current process, otherwise return -EPERM.
+	 */
+	if (mm != current->mm && !capable(CAP_SYS_NICE)) {
+		mmput(mm);
+		ret = -EPERM;
 		goto release_task;
 	}
 
