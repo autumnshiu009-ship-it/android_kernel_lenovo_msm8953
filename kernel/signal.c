@@ -3043,7 +3043,7 @@ static bool access_pidfd_pidns(struct pid *pid)
 	return true;
 }
 
-static struct pid *pidfd_to_pid(const struct file *file)
+struct pid *pidfd_to_pid(const struct file *file)
 {
 	if (file->f_op == &pidfd_fops)
 		return file->private_data;

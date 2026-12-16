@@ -4,6 +4,8 @@
 #include <linux/rcupdate.h>
 #include <linux/wait.h>
 
+struct file;
+
 enum pid_type
 {
 	PIDTYPE_PID,
@@ -78,6 +80,7 @@ struct pid_link
 };
 
 extern const struct file_operations pidfd_fops;
+extern struct pid *pidfd_to_pid(const struct file *file);
 
 static inline struct pid *get_pid(struct pid *pid)
 {
