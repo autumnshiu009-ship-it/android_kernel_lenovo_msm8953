@@ -34,8 +34,6 @@
 #include <linux/compat.h>
 #endif
 
-#include "internal.h"
-
 /*
  * Any behaviour which results in changes to the vma->vm_flags needs to
  * take mmap_sem for writing. Others, which simply traverse vmas, need
@@ -1086,8 +1084,7 @@ static ssize_t process_madvise_common(int pidfd, struct iov_iter *iter,
 		iov_iter_advance(iter, iovec.iov_len);
 	}
 
-	if (ret == 0)
-		ret = total_len - iov_iter_count(iter);
+	ret = (total_len - iov_iter_count(iter)) ?: ret;
 
 	mmput(mm);
 release_task:

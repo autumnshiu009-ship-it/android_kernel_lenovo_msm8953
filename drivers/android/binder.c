@@ -2948,9 +2948,11 @@ static int binder_proc_transaction(struct binder_transaction *t,
 
 	if ((proc->is_frozen && !oneway) || proc->is_dead ||
 			(thread && thread->is_dead)) {
+		bool is_dead = proc->is_dead || (thread && thread->is_dead);
+
 		binder_inner_proc_unlock(proc);
 		binder_node_unlock(node);
-		return proc->is_frozen ? BR_FROZEN_REPLY : BR_DEAD_REPLY;
+		return is_dead ? BR_DEAD_REPLY : BR_FROZEN_REPLY;
 	}
 
 	if (!thread && !pending_async)
@@ -5271,12 +5273,26 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		mutex_unlock(&binder_procs_lock);
 
 		for (i = 0; i < target_procs_count; i++) {
-			if (ret >= 0)
-				ret = binder_ioctl_freeze(&info,
-							  target_procs[i]);
-
-			binder_proc_dec_tmpref(target_procs[i]);
+			ret = binder_ioctl_freeze(&info, target_procs[i]);
+			if (ret < 0)
+				break;
 		}
+
+		if (ret < 0 && info.enable) {
+			struct binder_freeze_info unfreeze_info = {
+				.pid = info.pid,
+				.enable = 0,
+				.timeout_ms = 0,
+			};
+			int j;
+
+			for (j = 0; j < i; j++)
+				binder_ioctl_freeze(&unfreeze_info,
+						    target_procs[j]);
+		}
+
+		for (i = 0; i < target_procs_count; i++)
+			binder_proc_dec_tmpref(target_procs[i]);
 
 		kfree(target_procs);
 
