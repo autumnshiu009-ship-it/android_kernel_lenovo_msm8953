@@ -48,12 +48,14 @@ int i2c_himax_read(struct i2c_client *client, uint8_t command, uint8_t *data, ui
 		}
 	};
 
-	for (retry = 0; retry < toRetry; retry++) {
+	int max_retry = min_t(int, toRetry, 3);
+
+	for (retry = 0; retry < max_retry; retry++) {
 		if (i2c_transfer(client->adapter, msg, 2) == 2)
 			break;
-		msleep(10);
+		usleep_range(1000, 2000);
 	}
-	if (retry == toRetry) {
+	if (retry == max_retry) {
 		E("%s: i2c_read_block retry over %d\n",
 			__func__, toRetry);
 		return -EIO;

@@ -150,7 +150,7 @@
 			#size-cells = <0>;
 			compatible = "qcom,gpu-mempools";
 
-			qcom,mempool-max-pages = <32768>;
+			qcom,mempool-max-pages = <16384>;
 
 			/* 4K Page Pool configuration */
 			qcom,gpu-mempool@0 {
