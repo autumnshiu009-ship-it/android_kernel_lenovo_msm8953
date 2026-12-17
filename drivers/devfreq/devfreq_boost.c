@@ -72,8 +72,13 @@ static int set_gpu_boost_freq(const char *val, const struct kernel_param *kp)
 
 	if (!ret) {
 		WRITE_ONCE(b->boost_freq, gpu_boost_freq);
-		if (gpu_boost_freq)
+		if (gpu_boost_freq) {
 			WRITE_ONCE(b->enabled, gpu_boost);
+		} else {
+			cancel_delayed_work(&b->input_unboost);
+			clear_bit(INPUT_BOOST, &b->state);
+			wake_up(&b->boost_waitq);
+		}
 	}
 	return ret;
 }
@@ -108,7 +113,10 @@ static int set_gpu_boost_enable(const char *val, const struct kernel_param *kp)
 	if (!ret) {
 		WRITE_ONCE(b->enabled, gpu_boost);
 		if (!gpu_boost) {
+			cancel_delayed_work(&b->input_unboost);
+			cancel_delayed_work(&b->max_unboost);
 			clear_bit(INPUT_BOOST, &b->state);
+			clear_bit(MAX_BOOST, &b->state);
 			wake_up(&b->boost_waitq);
 		}
 	}
@@ -146,7 +154,8 @@ static void __devfreq_boost_kick_max(struct boost_dev *b,
 	unsigned long boost_jiffies = msecs_to_jiffies(duration_ms);
 	unsigned long curr_expires, new_expires;
 
-	if (!READ_ONCE(b->df) || test_bit(SCREEN_OFF, &b->state))
+	if (!READ_ONCE(b->df) || !READ_ONCE(b->enabled) ||
+	    test_bit(SCREEN_OFF, &b->state))
 		return;
 
 	do {
@@ -213,9 +222,12 @@ static void devfreq_update_boosts(struct boost_dev *b, unsigned long state)
 		df->min_freq = b->base_min_freq;
 		df->max_boost = false;
 	} else {
+		unsigned long boost_freq = READ_ONCE(b->boost_freq);
+
 		df->min_freq = (test_bit(INPUT_BOOST, &state) &&
-				READ_ONCE(b->enabled) && b->boost_freq) ?
-			       min(b->boost_freq, df->max_freq) :
+				READ_ONCE(b->enabled) && boost_freq) ?
+			       (df->max_freq ? min(boost_freq, df->max_freq) :
+				boost_freq) :
 			       b->base_min_freq;
 		df->max_boost = test_bit(MAX_BOOST, &state);
 	}
