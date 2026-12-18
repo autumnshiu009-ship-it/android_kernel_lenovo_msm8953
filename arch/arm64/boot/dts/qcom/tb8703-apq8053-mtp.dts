@@ -28,9 +28,19 @@
 	qcom,rmnet-ipa {
 		status = "disabled";
 	};
+
+	/* APQ8053 is Wi-Fi only: no MSS/modem firmware to load. */
+	qcom,mss@4080000 {
+		status = "disabled";
+	};
 };
 
 &ipa_hw {
+	status = "disabled";
+};
+
+/* Release the 106 MiB modem reserved-memory region on APQ8053. */
+&modem_mem {
 	status = "disabled";
 };
 
