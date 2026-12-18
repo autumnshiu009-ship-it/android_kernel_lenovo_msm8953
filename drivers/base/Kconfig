@@ -343,4 +343,13 @@ config CMA_ALIGNMENT
 
 endif
 
+config BOEFFLA_WL_BLOCKER
+	bool "Boeffla generic wakelock blocker driver"
+	depends on PM_SLEEP
+	default y
+	help
+	  Generic wakelock blocker driver allowing runtime blocking of
+	  noisy kernel wakeup sources via sysfs
+	  (/sys/class/misc/boeffla_wakelock_blocker/).
+
 endmenu

@@ -22,6 +22,30 @@
 
 #include "power.h"
 
+#ifdef CONFIG_BOEFFLA_WL_BLOCKER
+#include "boeffla_wl_blocker.h"
+
+static bool check_for_block(struct wakeup_source *ws)
+{
+	char wakelock_name[52];
+
+	if (!wl_blocker_active || !ws || !ws->name)
+		return false;
+
+	if (strlen(ws->name) > 49)
+		return false;
+
+	snprintf(wakelock_name, sizeof(wakelock_name), ";%s;", ws->name);
+	if (strstr(list_wl_search, wakelock_name)) {
+		if (wl_blocker_debug)
+			pr_info("Boeffla WL blocker: %s blocked\n", ws->name);
+		return true;
+	}
+
+	return false;
+}
+#endif /* CONFIG_BOEFFLA_WL_BLOCKER */
+
 /*
  * If set, the suspend/hibernate code will abort transitions to a sleep state
  * if wakeup events are registered during or immediately before the transition.
@@ -535,6 +559,11 @@ static void wakeup_source_activate(struct wakeup_source *ws)
 	if (WARN_ONCE(wakeup_source_not_registered(ws),
 			"unregistered wakeup source\n"))
 		return;
+
+#ifdef CONFIG_BOEFFLA_WL_BLOCKER
+	if (check_for_block(ws))
+		return;
+#endif /* CONFIG_BOEFFLA_WL_BLOCKER */
 
 	/*
 	 * active wakeup source should bring the system
