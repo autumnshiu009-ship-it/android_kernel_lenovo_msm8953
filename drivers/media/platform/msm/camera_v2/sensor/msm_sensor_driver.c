@@ -18,6 +18,9 @@
 #include "msm_cci.h"
 #include "msm_camera_dt_util.h"
 #include "msm_sensor_driver.h"
+#ifdef CONFIG_MACH_LENOVO_TB8703
+#include <soc/qcom/camera2.h>
+#endif
 
 /* Logging macro */
 #undef CDBG
@@ -937,6 +940,49 @@ int32_t msm_sensor_driver_probe(void *setting,
 		rc = -EINVAL;
 		goto free_slave_info;
 	}
+
+#ifdef CONFIG_MACH_LENOVO_TB8703
+	if (slave_info->eeprom_name[0] != '\0') {
+		int32_t i;
+		bool eeprom_matched = false;
+		bool module_matched = false;
+
+		for (i = 0; i < CAMERA_VENDOR_EEPROM_COUNT_MAX; i++) {
+			if (s_vendor_eeprom[i].eeprom_name[0] == '\0')
+				continue;
+			if (strcmp(slave_info->eeprom_name,
+				   s_vendor_eeprom[i].eeprom_name) != 0)
+				continue;
+			if (s_vendor_eeprom[i].module_id == MID_NULL)
+				break;
+
+			eeprom_matched = true;
+			if ((strcmp(slave_info->sensor_name,
+				    "ov5695_f5695ak") == 0 &&
+			     s_vendor_eeprom[i].module_id == MID_QTECH) ||
+			    (strcmp(slave_info->sensor_name,
+				    "ov5695_ccbfl05006") == 0 &&
+			     s_vendor_eeprom[i].module_id == MID_LITEARRAY) ||
+			    (strcmp(slave_info->sensor_name,
+				    "imx219_fx219aq") == 0 &&
+			     s_vendor_eeprom[i].module_id == MID_QTECH)) {
+				module_matched = true;
+				pr_info("tb8703_cam: match sensor=%s eeprom=%s mid=0x%02x\n",
+					slave_info->sensor_name,
+					s_vendor_eeprom[i].eeprom_name,
+					s_vendor_eeprom[i].module_id);
+				break;
+			}
+		}
+		if (eeprom_matched && !module_matched) {
+			pr_info("tb8703_cam: skip sensor=%s (eeprom=%s mid mismatch)\n",
+				slave_info->sensor_name,
+				slave_info->eeprom_name);
+			rc = -ENODEV;
+			goto free_slave_info;
+		}
+	}
+#endif
 
 	/* Print slave info */
 	CDBG("camera id %d Slave addr 0x%X addr_type %d\n",

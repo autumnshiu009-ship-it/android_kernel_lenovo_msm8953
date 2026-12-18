@@ -22,6 +22,37 @@
 
 #define MAX_SPECIAL_SUPPORT_SIZE 10
 
+#ifdef CONFIG_MACH_LENOVO_TB8703
+#define CAMERA_VENDOR_EEPROM_COUNT_MAX 6
+
+enum camera_vendor_module_id {
+	MID_NULL = 0,
+	MID_SUNNY,
+	MID_TRULY,
+	MID_A_KERR,
+	MID_LITEARRAY,
+	MID_DARLING,
+	MID_QTECH,
+	MID_OFILM,
+	MID_HUAQUAN,
+	MID_KINGCOM = MID_HUAQUAN,
+	MID_BOOYI,
+	MID_LAIMU,
+	MID_WDSEN,
+	MID_SUNRISE,
+	MID_PRIMAX = 0x17,
+	MID_AVC,
+	MID_MAX
+};
+
+struct vendor_eeprom {
+	char eeprom_name[128];
+	uint8_t module_id;
+};
+
+extern struct vendor_eeprom s_vendor_eeprom[CAMERA_VENDOR_EEPROM_COUNT_MAX];
+#endif
+
 enum msm_camera_device_type_t {
 	MSM_CAMERA_I2C_DEVICE,
 	MSM_CAMERA_PLATFORM_DEVICE,

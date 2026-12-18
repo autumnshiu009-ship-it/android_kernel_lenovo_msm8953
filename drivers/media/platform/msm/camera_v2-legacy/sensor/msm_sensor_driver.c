@@ -767,16 +767,8 @@ int32_t msm_sensor_driver_probe(void *setting,
 	struct msm_camera_sensor_slave_info *slave_info = NULL;
 	struct msm_camera_slave_info        *camera_info = NULL;
 
-#ifdef CONFIG_MACH_LENOVO_TB8703
-	int32_t i = 0;
-#endif
-
 	unsigned long                        mount_pos = 0;
 	uint32_t                             is_yuv;
-
-#ifdef CONFIG_MACH_LENOVO_TB8703
-    pr_err("enter msm_sensor_driver_probe");
-#endif
 
 	/* Validate input parameters */
 	if (!setting) {
@@ -789,9 +781,6 @@ int32_t msm_sensor_driver_probe(void *setting,
 	if (!slave_info)
 		return -ENOMEM;
 #ifdef CONFIG_COMPAT
-#ifdef CONFIG_MACH_LENOVO_TB8703
-    pr_err("enter msm_sensor_driver_probe compat");
-#endif
 	if (is_compat_task()) {
 		struct msm_camera_sensor_slave_info32 *slave_info32 =
 			kzalloc(sizeof(*slave_info32), GFP_KERNEL);
@@ -860,9 +849,6 @@ int32_t msm_sensor_driver_probe(void *setting,
 	} else
 #endif
 	{
-#ifdef CONFIG_MACH_LENOVO_TB8703
-        pr_err("enter msm_sensor_driver_probe compat else");
-#endif
 		if (copy_from_user(slave_info,
 					(void *)setting, sizeof(*slave_info))) {
 			pr_err("failed: copy_from_user");
@@ -887,31 +873,46 @@ int32_t msm_sensor_driver_probe(void *setting,
 	}
 
 #ifdef CONFIG_MACH_LENOVO_TB8703
-	pr_err("enter msm_sensor_driver_probe before lenovo");
+	if (slave_info->eeprom_name[0] != '\0') {
+		int32_t i;
+		bool eeprom_matched = false;
+		bool module_matched = false;
 
-	//lct.huk added for eeprom match id 20160523
-	if(s_vendor_eeprom[i].eeprom_name != NULL){
-		for(i=0; i<CAMERA_VENDOR_EEPROM_COUNT_MAX; i++){
-			if(strcmp(slave_info->eeprom_name,s_vendor_eeprom[i].eeprom_name) == 0){
-			CDBG(" dtsi eeprom_name[%d]=%s, module_id=%d\n",i,s_vendor_eeprom[i].eeprom_name, s_vendor_eeprom[i].module_id);//s_vendor_eeprom is from kernel camera dtsi
-				if(((strcmp(slave_info->sensor_name,"ov5695_f5695ak") == 0) && (s_vendor_eeprom[i].module_id == MID_QTECH))
-					|| ((strcmp(slave_info->sensor_name,"ov5695_ccbfl05006") == 0) && (s_vendor_eeprom[i].module_id == MID_LITEARRAY))
-					|| ((strcmp(slave_info->sensor_name,"imx219_fx219aq") == 0) && (s_vendor_eeprom[i].module_id == MID_QTECH))
-					){
-					CDBG("module found!probe continue!\n");
-					break;
-				}
-		      }
+		for (i = 0; i < CAMERA_VENDOR_EEPROM_COUNT_MAX; i++) {
+			if (s_vendor_eeprom[i].eeprom_name[0] == '\0')
+				continue;
+			if (strcmp(slave_info->eeprom_name,
+				   s_vendor_eeprom[i].eeprom_name) != 0)
+				continue;
+			if (s_vendor_eeprom[i].module_id == MID_NULL)
+				break;
+
+			eeprom_matched = true;
+			if ((strcmp(slave_info->sensor_name,
+				    "ov5695_f5695ak") == 0 &&
+			     s_vendor_eeprom[i].module_id == MID_QTECH) ||
+			    (strcmp(slave_info->sensor_name,
+				    "ov5695_ccbfl05006") == 0 &&
+			     s_vendor_eeprom[i].module_id == MID_LITEARRAY) ||
+			    (strcmp(slave_info->sensor_name,
+				    "imx219_fx219aq") == 0 &&
+			     s_vendor_eeprom[i].module_id == MID_QTECH)) {
+				module_matched = true;
+				pr_info("tb8703_cam: match sensor=%s eeprom=%s mid=0x%02x\n",
+					slave_info->sensor_name,
+					s_vendor_eeprom[i].eeprom_name,
+					s_vendor_eeprom[i].module_id);
+				break;
 			}
-		if(i >= CAMERA_VENDOR_EEPROM_COUNT_MAX){
-			pr_err("module not found!probe break!\n");
-			rc = -EFAULT;
+		}
+		if (eeprom_matched && !module_matched) {
+			pr_info("tb8703_cam: skip sensor=%s (eeprom=%s mid mismatch)\n",
+				slave_info->sensor_name,
+				slave_info->eeprom_name);
+			rc = -ENODEV;
 			goto free_slave_info;
 		}
-}
-
-    pr_err("enter msm_sensor_driver_probe after lenovo");
-
+	}
 #endif
 
 	/* Print slave info */

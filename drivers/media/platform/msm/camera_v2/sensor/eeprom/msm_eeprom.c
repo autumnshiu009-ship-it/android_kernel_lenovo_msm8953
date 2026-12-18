@@ -21,6 +21,10 @@
 #undef CDBG
 #define CDBG(fmt, args...) pr_debug(fmt, ##args)
 
+#ifdef CONFIG_MACH_LENOVO_TB8703
+struct vendor_eeprom s_vendor_eeprom[CAMERA_VENDOR_EEPROM_COUNT_MAX];
+#endif
+
 DEFINE_MSM_MUTEX(msm_eeprom_mutex);
 #ifdef CONFIG_COMPAT
 static struct v4l2_file_operations msm_eeprom_v4l2_subdev_fops;
@@ -696,7 +700,11 @@ static int msm_eeprom_config(struct msm_eeprom_ctrl_t *e_ctrl,
 		if (e_ctrl->userspace_probe == 0) {
 			pr_err("%s:%d Eeprom already probed at kernel boot",
 				__func__, __LINE__);
+#ifdef CONFIG_MACH_LENOVO_TB8703
+			rc = 0;
+#else
 			rc = -EINVAL;
+#endif
 			break;
 		}
 		if (e_ctrl->cal_data.num_data == 0) {
@@ -734,6 +742,63 @@ static int msm_eeprom_get_subdev_id(struct msm_eeprom_ctrl_t *e_ctrl,
 	CDBG("%s X\n", __func__);
 	return 0;
 }
+
+#ifdef CONFIG_MACH_LENOVO_TB8703
+static int qtech_f5695ak_get_group_index(uint8_t mid)
+{
+	int group_index = -1;
+
+	mid &= 0xFC;
+	if ((mid & 0xC0) == 0x40)
+		group_index = 0;
+	else if ((mid & 0x30) == 0x10)
+		group_index = 1;
+	else if ((mid & 0x0C) == 0x04)
+		group_index = 2;
+
+	CDBG("%s: group_index=%d\n", __func__, group_index);
+	return group_index;
+}
+
+static uint8_t ov5695_get_otp_vendor_module_id(
+	struct msm_eeprom_ctrl_t *e_ctrl)
+{
+	uint8_t mid = MID_NULL;
+	uint8_t *buffer = e_ctrl->cal_data.mapdata;
+	int flag;
+	uint32_t offset;
+
+	if (!buffer || e_ctrl->cal_data.num_data < 2)
+		return MID_NULL;
+
+	flag = qtech_f5695ak_get_group_index(buffer[0]);
+	if (flag >= 0) {
+		offset = 1 + 5 * (uint32_t)flag;
+		if (offset < e_ctrl->cal_data.num_data)
+			mid = buffer[offset];
+	}
+
+	pr_info("tb8703_cam: ov5695 OTP flag=%d buf0=0x%02x module_id=0x%02x\n",
+		flag, buffer[0], mid);
+	return mid;
+}
+
+static uint8_t get_otp_vendor_module_id(struct msm_eeprom_ctrl_t *e_ctrl,
+	const char *eeprom_name)
+{
+	uint8_t module_id = MID_NULL;
+
+	if (strcmp(eeprom_name, "qtech_f5695ak") == 0)
+		module_id = ov5695_get_otp_vendor_module_id(e_ctrl);
+	else if (strcmp(eeprom_name, "qtech_imx219_fx219aq") == 0)
+		module_id = MID_QTECH;
+
+	if (module_id >= MID_MAX)
+		module_id = MID_NULL;
+
+	return module_id;
+}
+#endif
 
 static long msm_eeprom_subdev_ioctl(struct v4l2_subdev *sd,
 		unsigned int cmd, void *arg)
@@ -1665,7 +1730,11 @@ static int msm_eeprom_config32(struct msm_eeprom_ctrl_t *e_ctrl,
 		if (e_ctrl->userspace_probe == 0) {
 			pr_err("%s:%d Eeprom already probed at kernel boot",
 				__func__, __LINE__);
+#ifdef CONFIG_MACH_LENOVO_TB8703
+			rc = 0;
+#else
 			rc = -EINVAL;
+#endif
 			break;
 		}
 		if (e_ctrl->cal_data.num_data == 0) {
@@ -1867,6 +1936,26 @@ static int msm_eeprom_platform_probe(struct platform_device *pdev)
 		for (j = 0; j < e_ctrl->cal_data.num_data; j++)
 			CDBG("memory_data[%d] = 0x%X\n", j,
 				e_ctrl->cal_data.mapdata[j]);
+
+#ifdef CONFIG_MACH_LENOVO_TB8703
+		if (pdev->id >= 0 && pdev->id < CAMERA_VENDOR_EEPROM_COUNT_MAX) {
+			if (eb_info->eeprom_name) {
+				s_vendor_eeprom[pdev->id].module_id =
+					get_otp_vendor_module_id(e_ctrl,
+						eb_info->eeprom_name);
+				strlcpy(s_vendor_eeprom[pdev->id].eeprom_name,
+					eb_info->eeprom_name,
+					sizeof(s_vendor_eeprom[pdev->id].eeprom_name));
+				pr_info("tb8703_cam: eeprom[%d]=%s module_id=0x%02x\n",
+					pdev->id,
+					s_vendor_eeprom[pdev->id].eeprom_name,
+					s_vendor_eeprom[pdev->id].module_id);
+			} else {
+				s_vendor_eeprom[pdev->id].eeprom_name[0] = '\0';
+				s_vendor_eeprom[pdev->id].module_id = MID_NULL;
+			}
+		}
+#endif
 
 		e_ctrl->is_supported |= msm_eeprom_match_crc(&e_ctrl->cal_data);
 
