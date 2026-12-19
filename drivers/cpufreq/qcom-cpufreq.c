@@ -165,6 +165,14 @@ static int msm_cpufreq_init(struct cpufreq_policy *policy)
 		return ret;
 	}
 
+	/*
+	 * P8: the 2304 MHz OPP is an opt-in scroll-boost frequency. Keep the
+	 * default (and user_policy) ceiling at 2208 MHz so no non-scrolling
+	 * path can use it even before PowerHAL applies its limits.
+	 */
+	if (policy->max > 2208000)
+		policy->max = 2208000;
+
 	cur_freq = clk_get_rate(cpu_clk[policy->cpu])/1000;
 
 	index =  cpufreq_frequency_table_target(policy, cur_freq,
