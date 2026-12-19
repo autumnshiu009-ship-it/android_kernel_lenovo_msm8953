@@ -1622,8 +1622,13 @@ struct sched_entity {
 	u8			burst_penalty;
 	u8			burst_score;
 	u8			child_burst;
+	u8			ux_state;
+	u8			ux_depth;
 	u32			child_burst_cnt;
 	u64			child_burst_last_cached;
+#else
+	u8			ux_state;
+	u8			ux_depth;
 #endif /* CONFIG_SCHED_BORE */
 
 	u64			nr_migrations;
@@ -2357,6 +2362,31 @@ static inline struct vm_struct *task_stack_vm_area(const struct task_struct *t)
 	return NULL;
 }
 #endif
+
+/* P8 OPPO UIFirst Lite UX scheduling helpers */
+#define P8_UX_STATE_NONE           0
+#define P8_UX_STATE_STATIC         (1U << 0)
+#define P8_UX_STATE_INHERIT_BINDER (1U << 1)
+#define P8_UX_DEPTH_MAX            4
+
+extern bool p8_uifirst_enable;
+extern atomic64_t p8_uifirst_preempts;
+extern atomic64_t p8_uifirst_suppressed;
+extern atomic64_t p8_uifirst_binder_inherits;
+extern u8 p8_ux_update_state(struct task_struct *p, u8 clear_mask, u8 set_mask);
+extern void p8_uifirst_clear_bore(struct task_struct *p);
+
+static inline bool p8_task_is_ux(const struct task_struct *p)
+{
+	return READ_ONCE(p8_uifirst_enable) && p &&
+	       (READ_ONCE(p->se.ux_state) != 0);
+}
+
+static inline bool p8_se_is_ux(const struct sched_entity *se)
+{
+	return READ_ONCE(p8_uifirst_enable) && se &&
+	       (READ_ONCE(se->ux_state) != 0);
+}
 
 /* Future-safe accessor for struct task_struct's cpus_allowed. */
 #define tsk_cpus_allowed(tsk) (&(tsk)->cpus_allowed)

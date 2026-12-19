@@ -949,11 +949,30 @@ static void update_burst_score(struct sched_entity *se)
 	prio = (u8)(p->static_prio - MAX_RT_PRIO);
 	prev_prio = min_t(u8, 39, prio + se->burst_score);
 
-	se->burst_score = likely(sched_bore) ? (se->burst_penalty >> 2) : 0;
+	se->burst_score = (likely(sched_bore) && !p8_task_is_ux(p)) ?
+			  (se->burst_penalty >> 2) : 0;
 
 	new_prio = min_t(u8, 39, prio + se->burst_score);
 	if (new_prio != prev_prio)
 		reweight_task_bore(p, new_prio);
+}
+
+void p8_uifirst_clear_bore(struct task_struct *p)
+{
+	struct rq_flags rf;
+	struct rq *rq;
+
+	if (!p)
+		return;
+	rq = task_rq_lock(p, &rf);
+	if (p->sched_class == &fair_sched_class) {
+		p->se.burst_penalty = 0;
+		p->se.curr_burst_penalty = 0;
+		p->se.prev_burst_penalty = 0;
+		p->se.burst_time = 0;
+		update_burst_score(&p->se);
+	}
+	task_rq_unlock(rq, p, &rf);
 }
 
 static void update_burst_penalty(struct sched_entity *se)
@@ -979,6 +998,10 @@ static void restart_burst(struct sched_entity *se)
 	se->curr_burst_penalty = 0;
 	se->burst_time = 0;
 	update_burst_score(se);
+}
+#else /* !CONFIG_SCHED_BORE */
+void p8_uifirst_clear_bore(struct task_struct *p)
+{
 }
 #endif /* CONFIG_SCHED_BORE */
 
@@ -4062,8 +4085,13 @@ pick_next_entity(struct cfs_rq *cfs_rq, struct sched_entity *curr)
 
 	/*
 	 * Someone really wants this to run. If it's not unfair, run it.
+	 * UIFirst Lite: prefer a waking UX task buddy over a non-UX entity.
 	 */
-	if (cfs_rq->next && wakeup_preempt_entity(cfs_rq->next, left) < 1)
+	if (cfs_rq->next &&
+	    ((entity_is_task(cfs_rq->next) && p8_se_is_ux(cfs_rq->next) &&
+	      !(entity_is_task(se) && p8_se_is_ux(se)) &&
+	      cfs_rq->skip != cfs_rq->next) ||
+	     wakeup_preempt_entity(cfs_rq->next, left) < 1))
 		se = cfs_rq->next;
 
 	clear_buddies(cfs_rq, se);
@@ -8082,6 +8110,15 @@ static void check_preempt_wakeup(struct rq *rq, struct task_struct *p, int wake_
 	find_matching_se(&se, &pse);
 	update_curr(cfs_rq_of(se));
 	BUG_ON(!pse);
+	if (p8_task_is_ux(p) && !p8_task_is_ux(curr)) {
+		atomic64_inc(&p8_uifirst_preempts);
+		if (!next_buddy_marked)
+			set_next_buddy(pse);
+		goto preempt;
+	} else if (p8_task_is_ux(curr) && !p8_task_is_ux(p)) {
+		atomic64_inc(&p8_uifirst_suppressed);
+		return;
+	}
 	if (wakeup_preempt_entity(se, pse) == 1) {
 		/*
 		 * Bias pick_next to pick the sched entity that is

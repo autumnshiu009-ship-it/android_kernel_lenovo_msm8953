@@ -670,6 +670,9 @@ struct binder_transaction {
 	struct binder_priority	priority;
 	struct binder_priority	saved_priority;
 	bool    set_priority_called;
+	bool    from_ux;
+	bool    ux_inherited;
+	u8      from_ux_depth;
 	kuid_t	sender_euid;
 	binder_uintptr_t security_ctx;
 	/**
@@ -1256,6 +1259,33 @@ static void binder_restore_priority(struct task_struct *task,
 	binder_do_set_priority(task, desired, /* verify = */ false);
 }
 
+static void binder_set_ux_inherit(struct task_struct *task,
+				  struct binder_transaction *t)
+{
+	if (!READ_ONCE(p8_uifirst_enable) || !t || !t->from_ux || !task)
+		return;
+	if (READ_ONCE(task->se.ux_state) & P8_UX_STATE_STATIC)
+		return;
+	WRITE_ONCE(task->se.ux_depth, t->from_ux_depth);
+	p8_ux_update_state(task, 0, P8_UX_STATE_INHERIT_BINDER);
+	t->ux_inherited = true;
+	atomic64_inc(&p8_uifirst_binder_inherits);
+}
+
+static void binder_clear_ux_inherit(struct task_struct *task,
+				    struct binder_transaction *t)
+{
+	u8 new_state;
+
+	if (!task || (t && !t->ux_inherited))
+		return;
+	new_state = p8_ux_update_state(task, P8_UX_STATE_INHERIT_BINDER, 0);
+	if (!(new_state & P8_UX_STATE_STATIC))
+		WRITE_ONCE(task->se.ux_depth, 0);
+	if (t)
+		t->ux_inherited = false;
+}
+
 static void binder_transaction_priority(struct task_struct *task,
 					struct binder_transaction *t,
 					struct binder_priority node_prio,
@@ -1289,6 +1319,7 @@ static void binder_transaction_priority(struct task_struct *task,
 	}
 
 	binder_set_priority(task, desired_prio);
+	binder_set_ux_inherit(task, t);
 }
 
 static struct binder_node *binder_get_node_ilocked(struct binder_proc *proc,
@@ -3256,10 +3287,16 @@ static void binder_transaction(struct binder_proc *proc,
 			     (u64)tr->data_size, (u64)tr->offsets_size,
 			     (u64)extra_buffers_size);
 
-	if (!reply && !(tr->flags & TF_ONE_WAY))
+	if (!reply && !(tr->flags & TF_ONE_WAY)) {
 		t->from = thread;
-	else
+		if (p8_task_is_ux(current) &&
+		    READ_ONCE(current->se.ux_depth) < P8_UX_DEPTH_MAX) {
+			t->from_ux = true;
+			t->from_ux_depth = READ_ONCE(current->se.ux_depth) + 1;
+		}
+	} else {
 		t->from = NULL;
+	}
 	t->sender_euid = task_euid(proc->tsk);
 	t->to_proc = target_proc;
 	t->to_thread = target_thread;
@@ -3588,6 +3625,7 @@ static void binder_transaction(struct binder_proc *proc,
 		wake_up_interruptible(&target_thread->wait);
 		binder_inner_proc_unlock(target_proc);
 		binder_restore_priority(current, in_reply_to->saved_priority);
+		binder_clear_ux_inherit(current, in_reply_to);
 		binder_free_transaction(in_reply_to);
 	} else if (!(t->flags & TF_ONE_WAY)) {
 		BUG_ON(t->buffer->async_transaction != 0);
@@ -3701,6 +3739,7 @@ err_invalid_target_handle:
 	BUG_ON(thread->return_error.cmd != BR_OK);
 	if (in_reply_to) {
 		binder_restore_priority(current, in_reply_to->saved_priority);
+		binder_clear_ux_inherit(current, in_reply_to);
 		thread->return_error.cmd = BR_TRANSACTION_COMPLETE;
 		binder_enqueue_thread_work(thread, &thread->return_error.work);
 		binder_send_failed_reply(in_reply_to, return_error);
@@ -4295,6 +4334,7 @@ retry:
 						 binder_stop_on_user_error < 2);
 		}
 		binder_restore_priority(current, proc->default_priority);
+		binder_clear_ux_inherit(current, NULL);
 	}
 
 	if (non_block) {
