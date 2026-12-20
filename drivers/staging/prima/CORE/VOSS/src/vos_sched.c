@@ -59,6 +59,7 @@
 #include "wlan_qct_pal_msg.h"
 #include <linux/spinlock.h>
 #include <linux/kthread.h>
+#include <linux/sched.h>
 #include <linux/wcnss_wlan.h>
 #include "wlan_qct_pal_device.h"
 
@@ -1018,7 +1019,9 @@ static int VosTXThread ( void * Arg )
   hdd_context_t *pHddCtx         = NULL;
   v_CONTEXT_t pVosContext        = NULL;
 
-  set_user_nice(current, -1);
+  set_user_nice(current, -8);
+  p8_ux_update_state(current, 0, P8_UX_STATE_STATIC);
+  p8_uifirst_clear_bore(current);
   
 #ifdef WLAN_FEATURE_11AC_HIGH_TP
   set_wake_up_idle(true);
@@ -1212,7 +1215,9 @@ static int VosRXThread ( void * Arg )
   v_CONTEXT_t pVosContext        = NULL;
   VOS_STATUS       vStatus       = VOS_STATUS_SUCCESS;
 
-  set_user_nice(current, -1);
+  set_user_nice(current, -8);
+  p8_ux_update_state(current, 0, P8_UX_STATE_STATIC);
+  p8_uifirst_clear_bore(current);
   
 #ifdef WLAN_FEATURE_11AC_HIGH_TP
   set_wake_up_idle(true);

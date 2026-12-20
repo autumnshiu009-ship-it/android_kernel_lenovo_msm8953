@@ -2275,6 +2275,11 @@ static int try_set_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		property_id = HAL_PARAM_VDEC_OUTPUT_ORDER;
 		property_val = ctrl->val;
 		pdata = &property_val;
+		if (ctrl->val == V4L2_MPEG_VIDC_VIDEO_OUTPUT_ORDER_DECODE) {
+			inst->flags |= (VIDC_LOW_LATENCY | VIDC_TURBO);
+		} else {
+			inst->flags &= ~VIDC_LOW_LATENCY;
+		}
 		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_PICTYPE_DEC_MODE:
 		property_id = HAL_PARAM_VDEC_PICTURE_TYPE_DECODE;
@@ -2340,7 +2345,8 @@ static int try_set_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 	case V4L2_CID_MPEG_VIDC_SET_PERF_LEVEL:
 		switch (ctrl->val) {
 		case V4L2_CID_MPEG_VIDC_PERF_LEVEL_NOMINAL:
-			inst->flags &= ~VIDC_TURBO;
+			if (!(inst->flags & VIDC_LOW_LATENCY))
+				inst->flags &= ~VIDC_TURBO;
 			break;
 		case V4L2_CID_MPEG_VIDC_PERF_LEVEL_TURBO:
 			inst->flags |= VIDC_TURBO;
