@@ -5293,7 +5293,7 @@ static void hdd_set_power_save_config(hdd_context_t *pHddCtx, tSmeConfigParams *
     If Value set to 0 Driver/Core Stack internally control the Power saving mechanism */
    sme_SetHostPowerSave (pHddCtx->hHal, pConfig->isAndroidPsEn);
 
-   if (pConfig->fIsBmpsEnabled)
+   if (pConfig->fIsBmpsEnabled && pHddCtx->hdd_wlan_suspended)
    {
       sme_EnablePowerSave (pHddCtx->hHal, ePMC_BEACON_MODE_POWER_SAVE);
    }
@@ -5309,7 +5309,8 @@ static void hdd_set_power_save_config(hdd_context_t *pHddCtx, tSmeConfigParams *
       hddLog(LOGE, "SetConfigPowerSave failed to set BMPS params");
    }
 
-   if(pConfig->fIsAutoBmpsTimerEnabled)
+   if (pConfig->fIsBmpsEnabled && pConfig->fIsAutoBmpsTimerEnabled &&
+       pHddCtx->hdd_wlan_suspended)
    {
       sme_StartAutoBmpsTimer(pHddCtx->hHal);
    }

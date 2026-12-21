@@ -4010,7 +4010,7 @@ void iw_full_power_cbfn (void *pContext, eHalStatus status)
         return;
     }
 
-    if (pHddCtx->cfg_ini->fIsBmpsEnabled)
+    if (pHddCtx->cfg_ini->fIsBmpsEnabled && pHddCtx->hdd_wlan_suspended)
     {
         sme_RequestBmps(WLAN_HDD_GET_HAL_CTX(pAdapter), NULL, NULL);
     }

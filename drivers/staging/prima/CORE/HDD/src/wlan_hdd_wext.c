@@ -3809,7 +3809,7 @@ VOS_STATUS  wlan_hdd_enter_bmps(hdd_adapter_t *pAdapter, int mode)
            return VOS_STATUS_E_AGAIN;
        }
 
-       if (pHddCtx->cfg_ini->fIsBmpsEnabled)
+       if (pHddCtx->cfg_ini->fIsBmpsEnabled && pHddCtx->hdd_wlan_suspended)
        {
            hddLog(VOS_TRACE_LEVEL_INFO_HIGH, "%s:Wlan driver Entering Bmps ",
                   __func__);
@@ -3832,8 +3832,10 @@ VOS_STATUS  wlan_hdd_enter_bmps(hdd_adapter_t *pAdapter, int mode)
        }
        else
        {
-           hddLog(VOS_TRACE_LEVEL_INFO_HIGH, "BMPS is not "
-                   "enabled in the cfg");
+           hddLog(VOS_TRACE_LEVEL_INFO_HIGH,
+                  "BMPS skipped (enabled=%d suspended=%d)",
+                  pHddCtx->cfg_ini->fIsBmpsEnabled,
+                  pHddCtx->hdd_wlan_suspended);
        }
    }
 

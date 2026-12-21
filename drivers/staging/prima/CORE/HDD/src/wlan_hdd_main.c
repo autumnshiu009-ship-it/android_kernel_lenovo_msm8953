@@ -9971,14 +9971,13 @@ VOS_STATUS hdd_enable_bmps_imps(hdd_context_t *pHddCtx)
        return VOS_STATUS_SUCCESS;
    }
 
-   if(pHddCtx->cfg_ini->fIsBmpsEnabled)
+   if (pHddCtx->cfg_ini->fIsBmpsEnabled && pHddCtx->hdd_wlan_suspended)
    {
       sme_EnablePowerSave(pHddCtx->hHal, ePMC_BEACON_MODE_POWER_SAVE);
-   }
-
-   if(pHddCtx->cfg_ini->fIsAutoBmpsTimerEnabled)
-   {
-      sme_StartAutoBmpsTimer(pHddCtx->hHal); 
+      if (pHddCtx->cfg_ini->fIsAutoBmpsTimerEnabled)
+      {
+         sme_StartAutoBmpsTimer(pHddCtx->hHal);
+      }
    }
 
    if (pHddCtx->cfg_ini->fIsImpsEnabled)

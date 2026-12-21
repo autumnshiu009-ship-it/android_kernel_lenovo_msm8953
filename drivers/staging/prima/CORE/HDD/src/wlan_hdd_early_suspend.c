@@ -1659,6 +1659,15 @@ void hdd_suspend_wlan(void)
    pHddCtx->hdd_wlan_suspended = TRUE;
    hdd_wlan_suspend_resume_event(HDD_WLAN_EARLY_SUSPEND);
    hdd_set_pwrparams(pHddCtx);
+   if (pHddCtx->cfg_ini->fIsBmpsEnabled &&
+       !(pHddCtx->concurrency_mode & (VOS_SAP | VOS_P2P_GO)))
+   {
+       sme_EnablePowerSave(pHddCtx->hHal, ePMC_BEACON_MODE_POWER_SAVE);
+       if (pHddCtx->cfg_ini->fIsAutoBmpsTimerEnabled)
+       {
+           sme_StartAutoBmpsTimer(pHddCtx->hHal);
+       }
+   }
    status =  hdd_get_front_adapter ( pHddCtx, &pAdapterNode );
    while ( NULL != pAdapterNode && VOS_STATUS_SUCCESS == status )
    {
@@ -1676,18 +1685,34 @@ void hdd_suspend_wlan(void)
        /* Avoid multiple enter/exit BMPS in this while loop using
         * hdd_enter_bmps flag
         */
-       if (FALSE == hdd_enter_bmps && (BMPS == pmcGetPmcState(pHddCtx->hHal)))
+       if (FALSE == hdd_enter_bmps &&
+           pHddCtx->cfg_ini->fIsBmpsEnabled &&
+           !(pHddCtx->concurrency_mode & (VOS_SAP | VOS_P2P_GO)) &&
+           (WLAN_HDD_INFRA_STATION == pAdapter->device_mode ||
+            WLAN_HDD_P2P_CLIENT == pAdapter->device_mode))
        {
-            hdd_enter_bmps = TRUE;
+           hdd_station_ctx_t *pHddStaCtx = WLAN_HDD_GET_STATION_CTX_PTR(pAdapter);
 
-           /* If device was already in BMPS, and dynamic DTIM is set,
-            * exit(set the device to full power) and enter BMPS again
-            * to reflect new DTIM value */
-           wlan_hdd_enter_bmps(pAdapter, DRIVER_POWER_MODE_ACTIVE);
+           if (BMPS == pmcGetPmcState(pHddCtx->hHal))
+           {
+               hdd_enter_bmps = TRUE;
 
-           wlan_hdd_enter_bmps(pAdapter, DRIVER_POWER_MODE_AUTO);
+               /* If device was already in BMPS, and dynamic DTIM is set,
+                * exit(set the device to full power) and enter BMPS again
+                * to reflect new DTIM value */
+               wlan_hdd_enter_bmps(pAdapter, DRIVER_POWER_MODE_ACTIVE);
+               wlan_hdd_enter_bmps(pAdapter, DRIVER_POWER_MODE_AUTO);
+               pHddCtx->hdd_ignore_dtim_enabled = TRUE;
+           }
+           else if (eConnectionState_Associated == pHddStaCtx->conn_info.connState &&
+                    VOS_TRUE == pHddStaCtx->conn_info.uIsAuthenticated)
+           {
+               hdd_enter_bmps = TRUE;
 
-           pHddCtx->hdd_ignore_dtim_enabled = TRUE;
+               /* Screen turned off from full power: enter BMPS now for low standby drain. */
+               wlan_hdd_enter_bmps(pAdapter, DRIVER_POWER_MODE_AUTO);
+               pHddCtx->hdd_ignore_dtim_enabled = TRUE;
+           }
        }
 #ifdef SUPPORT_EARLY_SUSPEND_STANDBY_DEEPSLEEP
        if (pHddCtx->cfg_ini->nEnableSuspend == WLAN_MAP_SUSPEND_TO_STANDBY)
@@ -2024,6 +2049,16 @@ void hdd_resume_wlan(void)
    pHddCtx->hdd_wlan_suspended = FALSE;
    hdd_wlan_suspend_resume_event(HDD_WLAN_EARLY_RESUME);
 
+   /* Disable BMPS while screen is on / active to eliminate beacon-sleep latency spikes. */
+   if (pHddCtx->cfg_ini->fIsBmpsEnabled)
+   {
+       if (pHddCtx->cfg_ini->fIsAutoBmpsTimerEnabled)
+       {
+           sme_StopAutoBmpsTimer(pHddCtx->hHal);
+       }
+       sme_DisablePowerSave(pHddCtx->hHal, ePMC_BEACON_MODE_POWER_SAVE);
+   }
+
    /* Get first valid adapter for disable/enable  bmps purpose */
    status = hdd_get_front_adapter ( pHddCtx, &pAdapterNode );
    while ( NULL != pAdapterNode && VOS_STATUS_SUCCESS == status )
@@ -2035,11 +2070,11 @@ void hdd_resume_wlan(void)
        pAdapterNode = pNext;
    }
    pmc_state = pmcGetPmcState(pHddCtx->hHal);
-   if (BMPS == pmc_state && first_adapter)
+   if ((BMPS == pmc_state || REQUEST_BMPS == pmc_state) && first_adapter)
    {
        /* put the device into full power */
        hddLog(VOS_TRACE_LEVEL_INFO,
-             "%s: Disaling bmps during resume", __func__);
+             "%s: Disabling bmps during resume", __func__);
        wlan_hdd_enter_bmps(first_adapter, DRIVER_POWER_MODE_ACTIVE);
    }
 
@@ -2090,10 +2125,7 @@ void hdd_resume_wlan(void)
                         "Switch to DTIM%d",powerRequest.uListenInterval);
          sme_SetPowerParams( WLAN_HDD_GET_HAL_CTX(pAdapter), &powerRequest, FALSE);
 
-         if (BMPS == pmc_state)
-         {
-             pHddCtx->hdd_ignore_dtim_enabled = FALSE;
-         }
+         pHddCtx->hdd_ignore_dtim_enabled = FALSE;
       }
 
       hdd_conf_resume_ind(pAdapter);
@@ -2101,14 +2133,7 @@ void hdd_resume_wlan(void)
       pAdapterNode = pNext;
    }
 
-   if (BMPS == pmc_state && first_adapter)
-   {
-       /* put the device into full power */
-       hddLog(VOS_TRACE_LEVEL_INFO,
-             "%s: Enable bmps during resume", __func__);
-      /* put the device back into BMPS */
-      wlan_hdd_enter_bmps(first_adapter, DRIVER_POWER_MODE_AUTO);
-   }
+   /* Keep Wi-Fi in full power while screen is on; BMPS will re-engage on hdd_suspend_wlan(). */
 
 #ifdef SUPPORT_EARLY_SUSPEND_STANDBY_DEEPSLEEP   
    if(pHddCtx->hdd_ps_state == eHDD_SUSPEND_STANDBY) 
