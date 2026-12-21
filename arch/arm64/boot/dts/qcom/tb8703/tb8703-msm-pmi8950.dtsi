@@ -104,3 +104,17 @@
 		};
 	};
 };
+
+/*
+ * PMI8950 v2.0 (SCHG_LITE) on TB-8703 has no functional VADC at 0x3100:
+ * calibration fails with -ENODEV and leaves STATUS1 stuck at 3, which causes
+ * qpnp_vadc_suspend_noirq() to return -EBUSY and abort every deep-sleep attempt.
+ * All real board thermistors are on pm8953_vadc.
+ */
+&pmi8950_vadc {
+	status = "disabled";
+};
+
+&thermal_zones {
+	/delete-node/ chg-temp-adc;
+};
