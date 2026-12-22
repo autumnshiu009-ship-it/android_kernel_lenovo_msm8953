@@ -42,8 +42,9 @@ struct p8_scroll_slot {
 };
 
 static bool p8_scroll_enable = true;
-static unsigned int p8_scroll_threshold_px = 30;
-static unsigned int p8_scroll_idle_ms = 120;
+static unsigned int p8_scroll_threshold_px = 12;
+static unsigned int p8_scroll_idle_ms = 140;
+static unsigned int p8_scroll_fling_ms = 350;
 static unsigned int p8_scroll_target_khz = 2496000;
 static unsigned int p8_scroll_base_max_khz = 2208000;
 
@@ -95,7 +96,10 @@ static void p8_scroll_policy_work_fn(struct work_struct *work)
 	unsigned int cpu;
 
 	get_online_cpus();
-	for_each_online_cpu(cpu)
+	/* All 8 MSM8953 cores share a single cpufreq policy; updating once
+	 * avoids 8x redundant policy lock/notifier churn per gesture edge. */
+	cpu = cpumask_first(cpu_online_mask);
+	if (cpu < nr_cpu_ids)
 		cpufreq_update_policy(cpu);
 	put_online_cpus();
 }
@@ -116,6 +120,10 @@ static void p8_scroll_timer_fn(unsigned long data)
 			WRITE_ONCE(p8_scroll_active, 0);
 			changed = true;
 		}
+	} else if (READ_ONCE(p8_scroll_active)) {
+		/* Fling coast tail expired after finger lift. */
+		WRITE_ONCE(p8_scroll_active, 0);
+		changed = true;
 	}
 	spin_unlock_irqrestore(&p8_scroll_lock, flags);
 
@@ -194,14 +202,27 @@ static void p8_scroll_event(struct input_handle *handle,
 		}
 	} else if (type == EV_KEY && code == BTN_TOUCH) {
 		if (value == 0) {
+			unsigned int fling_ms = READ_ONCE(p8_scroll_fling_ms);
+
 			end_gesture = true;
 			if (p8_gesture_boosted) {
 				p8_gesture_boosted = false;
-				WRITE_ONCE(p8_scroll_active, 0);
-				stop = true;
-			}
-			if (timer_pending(&p8_scroll_timer))
+				if (fling_ms > 0) {
+					/* Keep scroll boost alive briefly for
+					 * smooth fling deceleration coast. */
+					mod_timer(&p8_scroll_timer,
+						  jiffies +
+						  msecs_to_jiffies(fling_ms));
+				} else {
+					WRITE_ONCE(p8_scroll_active, 0);
+					stop = true;
+					if (timer_pending(&p8_scroll_timer))
+						del_timer(&p8_scroll_timer);
+				}
+			} else if (!READ_ONCE(p8_scroll_active) &&
+				   timer_pending(&p8_scroll_timer)) {
 				del_timer(&p8_scroll_timer);
+			}
 		}
 	} else if (type == EV_SYN && code == SYN_REPORT) {
 		for (i = 0; i < P8_MAX_SLOTS; i++) {
@@ -366,6 +387,7 @@ module_param_cb(enable, &p8_scroll_enable_ops, &p8_scroll_enable, 0644);
 
 module_param_named(threshold_px, p8_scroll_threshold_px, uint, 0644);
 module_param_named(idle_ms, p8_scroll_idle_ms, uint, 0644);
+module_param_named(fling_ms, p8_scroll_fling_ms, uint, 0644);
 module_param_named(target_khz, p8_scroll_target_khz, uint, 0644);
 module_param_named(base_max_khz, p8_scroll_base_max_khz, uint, 0644);
 module_param_named(active, p8_scroll_active, uint, 0444);
