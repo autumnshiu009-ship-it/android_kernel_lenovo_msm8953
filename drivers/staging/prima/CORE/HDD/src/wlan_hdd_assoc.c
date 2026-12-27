@@ -4914,6 +4914,25 @@ int hdd_SetGENIEToCsr( hdd_adapter_t *pAdapter, eCsrAuthType *RSNAuthType)
         }
 
 #ifdef WLAN_FEATURE_11W
+        /*
+         * The driver only enables PMF (session limRmfEnabled, BIP group
+         * management cipher in the association request, DPU rmfEnabled)
+         * when nl80211 explicitly asks for it with
+         * NL80211_ATTR_USE_MFP=NL80211_MFP_REQUIRED, which sets
+         * MFPEnabled above.  AOSP wpa_supplicant defaults to pmf=1
+         * (optional) and therefore always sets MFPC in the RSN IE it
+         * hands to the driver.  With those bits copied into the roam
+         * profile, csrIsPMFCapabilitiesInRSNMatch() drops every AP that
+         * advertises MFPC ("we don't need PMF connection eventhough both
+         * parties are capable") and connects with an inconsistent RSN IE.
+         * Ignore supplicant's MFPC/MFPR bits unless PMF is actually
+         * being enabled, so such APs are matched and connected without
+         * PMF (WPA3 networks set ieee80211w=2 and still get USE_MFP=REQUIRED).
+         */
+        if (!pWextState->roamProfile.MFPEnabled) {
+            RSNMfpRequired = 0;
+            RSNMfpCapable = 0;
+        }
         hddLog( LOG1, FL("RSNMfpRequired = %d, RSNMfpCapable = %d"),
                                        RSNMfpRequired, RSNMfpCapable);
         pWextState->roamProfile.MFPRequired = RSNMfpRequired;
